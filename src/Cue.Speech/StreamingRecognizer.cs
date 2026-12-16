@@ -45,7 +45,9 @@ public sealed class StreamingRecognizer : IRecognizer
     }
 
     /// <summary>Loads a model from its folder. Takes a second or so; call off the UI thread.</summary>
-    public static StreamingRecognizer Load(string folder, SpeechModel model, int threads = 2)
+    /// <param name="threads">One is best: these models decode 100 ms chunks far faster than real time on one
+    /// thread, and more threads mostly add synchronisation (measured: 6.9% of a core with 1, 20.7% with 2).</param>
+    public static StreamingRecognizer Load(string folder, SpeechModel model, int threads = 1)
     {
         var config = new OnlineRecognizerConfig();
         config.FeatConfig.SampleRate = SampleRate;

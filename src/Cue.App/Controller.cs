@@ -45,6 +45,8 @@ public sealed class Controller : IDisposable
     private JudgeLoop? _judge;
     private float _level;
     private bool _levelQueued;
+    private float _levelShown;
+    private long _levelAt;
     private string? _note;            // a problem worth showing in the pill's status line
 
     // What was last applied, so a slider drag doesn't re-register hotkeys or restart the microphone.
@@ -356,14 +358,21 @@ public sealed class Controller : IDisposable
         _judge?.Heard();
     }
 
+    /// <summary>
+    /// Moves the listening dot with the voice. The pill is a layered window, so every change redraws the
+    /// whole of it: only visible changes go through, at most about 15 times a second.
+    /// </summary>
     private void OnLevel(float level)
     {
         _level = level;
-        if (_levelQueued) return;
+        var now = Environment.TickCount64;
+        if (_levelQueued || now - _levelAt < 66 || Math.Abs(level - _levelShown) < 0.06) return;
         _levelQueued = true;
+        _levelAt = now;
         _ui.BeginInvoke(() =>
         {
             _levelQueued = false;
+            _levelShown = _level;
             if (State == CueState.Listening) _pill?.SetLevel(_level);
         }, DispatcherPriority.Render);
     }

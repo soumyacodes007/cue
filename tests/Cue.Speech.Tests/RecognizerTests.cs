@@ -28,7 +28,9 @@ public class RecognizerTests(ITestOutputHelper output)
         if (!Directory.Exists(folder)) return;
 
         var load = Stopwatch.StartNew();
-        using var recognizer = StreamingRecognizer.Load(folder, model);
+        var threads = int.TryParse(Environment.GetEnvironmentVariable("CUE_THREADS"), out var t) ? t : 1;
+        using var recognizer = StreamingRecognizer.Load(folder, model, threads);
+        var cpuBefore = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
         load.Stop();
 
         var script = File.ReadAllText(Path.Combine(Audio, "script.txt"));
@@ -54,6 +56,8 @@ public class RecognizerTests(ITestOutputHelper output)
         recognizer.EndUtterance();
         await recognizer.DrainAsync();
         clock.Stop();
+        var cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuBefore;
+        output.WriteLine($"threads {threads}: CPU time {cpu.TotalSeconds:0.00} s for {(double)samples.Length / StreamingRecognizer.SampleRate:0.0} s of audio = {100 * cpu.TotalSeconds / ((double)samples.Length / StreamingRecognizer.SampleRate):0.0}% of one core in real time");
 
         var spoken = session.Follower.SpokenWordsBefore(session.Position);
         var total = session.Follower.SpokenWordsBefore(session.Tokens.Count);
