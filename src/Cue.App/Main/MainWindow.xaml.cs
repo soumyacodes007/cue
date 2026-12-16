@@ -24,7 +24,7 @@ public sealed record JudgeService(string Name, string BaseUrl, string Model, boo
     public static readonly JudgeService[] All =
     [
         new("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", true),
-        new("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-3.5-flash-lite", true),
+        new("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-3.1-flash-lite", true),
         new("OpenAI", "https://api.openai.com/v1", "gpt-5-nano", true),
         new("Ollama (on this PC)", "http://localhost:11434/v1", "qwen3:4b", false),
         new("LM Studio (on this PC)", "http://localhost:1234/v1", "local-model", false),

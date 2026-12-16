@@ -120,4 +120,53 @@ public class JudgeTests
             };
         }
     }
+
+    [Fact]
+    public void Reads_answers_wrapped_in_markdown_or_sentences()
+    {
+        static string Reply(string content, string finish = "stop") =>
+            "{\"choices\":[{\"finish_reason\":\"" + finish + "\",\"message\":{\"content\":" + System.Text.Json.JsonSerializer.Serialize(content) + "}}]}";
+        Assert.True(ChatTopicJudge.ParseAnswer(Reply("**Yes.**")));
+        Assert.False(ChatTopicJudge.ParseAnswer(Reply("Answer: no")));
+        Assert.Null(ChatTopicJudge.ParseAnswer(Reply("nothing here")));
+        Assert.Equal((null, true), ChatTopicJudge.ParseReply("{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":null}}]}"));
+    }
+
+    [Fact]
+    public void Each_service_gets_its_own_way_of_turning_thinking_off()
+    {
+        var openRouter = ChatTopicJudge.FastSettings(new Uri("https://openrouter.ai/api/v1/chat/completions"));
+        Assert.Equal(3, openRouter.Length);
+        Assert.Equal("none", openRouter[0]["reasoning"]!["effort"]!.GetValue<string>());
+        var ollama = ChatTopicJudge.FastSettings(new Uri("http://localhost:11434/v1/chat/completions"));
+        Assert.Equal("none", ollama[0]["reasoning_effort"]!.GetValue<string>());
+        var gemini = ChatTopicJudge.FastSettings(new Uri("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"));
+        Assert.Equal("minimal", gemini[0]["reasoning_effort"]!.GetValue<string>());
+        Assert.Empty(gemini[^1]);
+    }
+
+    [Fact]
+    public async Task Moves_down_the_ladder_when_a_model_spends_its_tokens_thinking()
+    {
+        var handler = new ThinkingHandler();
+        var judge = new ChatTopicJudge(new HttpClient(handler), "https://example.test/v1", "m", "");
+        Assert.True(await judge.CoversAsync(new TopicQuestion("P", null, null, "t"), default));
+        Assert.Equal(2, handler.Calls);
+        Assert.Null(handler.LastAuth);
+    }
+
+    private sealed class ThinkingHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        public string? LastAuth { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            LastAuth = request.Headers.Authorization?.ToString();
+            var json = Calls == 1
+                ? "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":null}}]}"
+                : "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"Yes\"}}]}";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
+    }
 }
