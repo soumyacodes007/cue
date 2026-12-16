@@ -81,4 +81,15 @@ public sealed class ScriptSession
     }
 
     public void Restart() => JumpTo(0);
+
+    /// <summary>
+    /// The recogniser was stopped mid-utterance (pause): whatever it heard is settled, and the next words
+    /// start a new utterance from the current position.
+    /// </summary>
+    public void EndUtterance()
+    {
+        _utteranceStart = Position;
+        _ignoreWords = 0;
+        _heard = 0;
+    }
 }

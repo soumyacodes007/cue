@@ -24,9 +24,9 @@ public static class Placement
 
     /// <summary>
     /// Where the window is now, as the monitor it is on and its offset from that monitor's top centre.
-    /// Offsets within <paramref name="snap"/> DIPs of the top centre snap to zero.
+    /// Offsets close to the top centre (within <paramref name="snapX"/> / <paramref name="snapY"/> DIPs) snap to zero.
     /// </summary>
-    public static (Monitor Monitor, double OffsetX, double OffsetY) Measure(nint hwnd, double snap = 24)
+    public static (Monitor Monitor, double OffsetX, double OffsetY) Measure(nint hwnd, double snapX = 40, double snapY = 24)
     {
         Native.GetWindowRect(hwnd, out var rect);
         var handle = Native.MonitorFromWindow(hwnd, Native.MONITOR_DEFAULTTONEAREST);
@@ -38,8 +38,8 @@ public static class Placement
         var width = rect.Right - rect.Left;
         var offsetX = (rect.Left - (area.X + (area.Width - width) / 2.0)) / monitor.Scale;
         var offsetY = (rect.Top - area.Y) / monitor.Scale;
-        if (Math.Abs(offsetX) < snap) offsetX = 0;
-        if (Math.Abs(offsetY) < snap) offsetY = 0;
+        if (Math.Abs(offsetX) < snapX) offsetX = 0;
+        if (Math.Abs(offsetY) < snapY) offsetY = 0;
         return (monitor, Math.Round(offsetX), Math.Round(offsetY));
     }
 }

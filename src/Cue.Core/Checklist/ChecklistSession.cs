@@ -102,6 +102,9 @@ public sealed class ChecklistSession
         Moved?.Invoke();
     }
 
+    /// <summary>The recogniser was stopped mid-utterance (pause): keep what was said, start fresh.</summary>
+    public void EndUtterance() => EndUtterance(keep: true);
+
     public void Restart()
     {
         Position = 0;

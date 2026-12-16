@@ -10,7 +10,15 @@ public sealed class Follower
 {
     private readonly IReadOnlyList<ScriptToken> _tokens;
 
-    public Follower(IReadOnlyList<ScriptToken> tokens) => _tokens = tokens;
+    private readonly int[] _spokenBefore;   // prefix counts of spoken (non-cue) words
+
+    public Follower(IReadOnlyList<ScriptToken> tokens)
+    {
+        _tokens = tokens;
+        _spokenBefore = new int[tokens.Count + 1];
+        for (var i = 0; i < tokens.Count; i++)
+            _spokenBefore[i + 1] = _spokenBefore[i] + (tokens[i].IsCue ? 0 : 1);
+    }
 
     public IReadOnlyList<ScriptToken> Tokens => _tokens;
 
@@ -117,19 +125,11 @@ public sealed class Follower
     }
 
     /// <summary>How many words still need to be said from <paramref name="position"/>.</summary>
-    public int SpokenWordsLeft(int position)
-    {
-        var count = 0;
-        for (var i = Math.Max(position, 0); i < _tokens.Count; i++)
-            if (!_tokens[i].IsCue) count++;
-        return count;
-    }
+    public int SpokenWordsLeft(int position) => SpokenWords - SpokenWordsBefore(position);
 
-    public int SpokenWordsBefore(int position)
-    {
-        var count = 0;
-        for (var i = 0; i < Math.Min(position, _tokens.Count); i++)
-            if (!_tokens[i].IsCue) count++;
-        return count;
-    }
+    /// <summary>Words that need saying (cues not counted) before <paramref name="position"/>.</summary>
+    public int SpokenWordsBefore(int position) => _spokenBefore[Math.Clamp(position, 0, _tokens.Count)];
+
+    /// <summary>All the words in the script that need saying.</summary>
+    public int SpokenWords => _spokenBefore[_tokens.Count];
 }

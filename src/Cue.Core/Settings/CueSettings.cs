@@ -42,6 +42,7 @@ public sealed class CueSettings
     public Dictionary<string, string> Hotkeys { get; set; } = new(DefaultHotkeys);
 
     public bool CheckForUpdates { get; set; } = true;
+    public bool StartWithWindows { get; set; }
 
     public static readonly IReadOnlyDictionary<string, string> DefaultHotkeys = new Dictionary<string, string>
     {
@@ -57,6 +58,17 @@ public sealed class CueSettings
     /// <summary>Fixes values that are out of range after hand editing or an old version.</summary>
     public CueSettings Normalized()
     {
+        // Hand-edited or older files can hold nulls where the app expects values.
+        Script ??= "";
+        Checklist ??= "";
+        SpeechModel ??= "";
+        JudgeBaseUrl ??= "";
+        JudgeModel ??= "";
+        JudgeKeyProtected ??= "";
+        Hotkeys ??= [];
+        if (!Enum.IsDefined(Mode)) Mode = CueMode.Script;
+        if (double.IsNaN(FontSize)) FontSize = 22;
+        if (double.IsNaN(PanelWidth)) PanelWidth = 560;
         FontSize = Math.Clamp(FontSize, 12, 72);
         PanelWidth = Math.Clamp(PanelWidth, 280, 1600);
         Lines = Math.Clamp(Lines, 1, 6);
@@ -96,7 +108,7 @@ public sealed class SettingsStore
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new TolerantEnumConverter<CueMode>(CueMode.Script) },
     };
 
     public SettingsStore(string path) => Path = path;
@@ -125,4 +137,17 @@ public sealed class SettingsStore
         File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
         File.Move(temp, Path, overwrite: true);
     }
+}
+
+/// <summary>Reads an enum by name or number; an unknown value becomes the fallback instead of failing the whole file.</summary>
+internal sealed class TolerantEnumConverter<T>(T fallback) : JsonConverter<T> where T : struct, Enum
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TokenType switch
+    {
+        JsonTokenType.String when Enum.TryParse<T>(reader.GetString(), ignoreCase: true, out var value) && Enum.IsDefined(value) => value,
+        JsonTokenType.Number when reader.TryGetInt32(out var n) && Enum.IsDefined(typeof(T), n) => (T)Enum.ToObject(typeof(T), n),
+        _ => fallback,
+    };
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
 }

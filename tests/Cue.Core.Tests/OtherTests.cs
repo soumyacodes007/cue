@@ -87,3 +87,39 @@ public class SettingsTests
         dir.Delete(true);
     }
 }
+
+public class RobustnessTests
+{
+    [Fact]
+    public void Settings_with_nulls_are_repaired()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "settings.json");
+        File.WriteAllText(path, "{\"Script\":null,\"Hotkeys\":null,\"Mode\":\"Nonsense\",\"FontSize\":5}");
+        var s = new SettingsStore(path).Load();
+        Assert.Equal("", s.Script);
+        Assert.Equal("Ctrl+Alt+P", s.Hotkeys[HotkeyActions.StartPause]);
+        Assert.Equal(12, s.FontSize);
+        dir.Delete(true);
+    }
+
+    [Fact]
+    public void A_pause_mid_sentence_does_not_lose_the_place()
+    {
+        var s = new Script.ScriptSession("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen");
+        s.Partial("one two three four five six seven eight nine ten");
+        s.EndUtterance();                       // paused before the recogniser sent a final
+        s.Partial("eleven twelve");             // resumed: a brand new utterance
+        Assert.Equal("thirteen", s.Tokens[s.Position].Key);
+    }
+
+    [Fact]
+    public void Word_counts_skip_cues()
+    {
+        var s = new Script.ScriptSession("Hello [smile] there friend.");
+        Assert.Equal(3, s.Follower.SpokenWords);
+        Assert.Equal(1, s.Follower.SpokenWordsBefore(1));
+        Assert.Equal(2, s.Follower.SpokenWordsLeft(2));
+        Assert.Equal(0, new Script.ScriptSession("[only a cue]").Follower.SpokenWords);
+    }
+}

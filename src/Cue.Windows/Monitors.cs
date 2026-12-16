@@ -5,9 +5,9 @@ namespace Cue.Windows;
 /// <summary>A display, with its bounds in physical pixels and its scale.</summary>
 public sealed record Monitor(string Device, string Name, bool IsPrimary, Int32Rect Bounds, Int32Rect WorkArea, double Scale)
 {
-    /// <summary>"Display 2 · DELL U2720Q · 3840×2160 (primary)".</summary>
+    /// <summary>"Display 2 · 3840 × 2160 · main". Driver names ("Generic PnP Monitor") say little, so they are left out.</summary>
     public string Label(int number) =>
-        $"Display {number} · {Name} · {Bounds.Width}×{Bounds.Height}{(IsPrimary ? " (primary)" : "")}";
+        $"Display {number} · {Bounds.Width} × {Bounds.Height}{(IsPrimary ? " · main" : "")}";
 }
 
 public static class Monitors

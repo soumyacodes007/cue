@@ -7,12 +7,16 @@ public sealed class Microphone : IDisposable
 {
     public const int SampleRate = 16000;
     private WaveIn? _capture;
+    private int _silentBuffers;
 
     /// <summary>Raised on a background thread with samples in -1..1.</summary>
     public event Action<float[]>? Samples;
 
     /// <summary>Loudness 0..1 on a speech-friendly scale; raised on a background thread.</summary>
     public event Action<float>? Level;
+
+    /// <summary>Two seconds of exact digital silence: Windows is blocking the microphone or it is muted.</summary>
+    public event Action? Blocked;
 
     /// <summary>The device went away or failed; recording has stopped.</summary>
     public event Action<Exception>? Lost;
@@ -23,7 +27,14 @@ public sealed class Microphone : IDisposable
     public static IReadOnlyList<string> Devices()
     {
         var names = new List<string>();
-        for (var i = 0; i < WaveIn.DeviceCount; i++) names.Add(WaveIn.GetCapabilities(i).ProductName);
+        try
+        {
+            for (var i = 0; i < WaveIn.DeviceCount; i++) names.Add(WaveIn.GetCapabilities(i).ProductName);
+        }
+        catch (Exception ex) when (ex is NAudio.MmException or InvalidOperationException)
+        {
+            // No audio subsystem (e.g. a server); the default device still gets a try at Start.
+        }
         return names;
     }
 
@@ -31,6 +42,7 @@ public sealed class Microphone : IDisposable
     public void Start(string? device = null)
     {
         Stop();
+        _silentBuffers = 0;
         var index = -1;   // WAVE_MAPPER: the default recording device
         if (device is not null)
         {
@@ -69,12 +81,28 @@ public sealed class Microphone : IDisposable
         if (count == 0) return;
         var samples = new float[count];
         double sum = 0;
+        var silent = true;
         for (var i = 0; i < count; i++)
         {
-            var s = BitConverter.ToInt16(e.Buffer, i * 2) / 32768f;
+            var raw = BitConverter.ToInt16(e.Buffer, i * 2);
+            if (raw != 0) silent = false;
+            var s = raw / 32768f;
             samples[i] = s;
             sum += s * s;
         }
+
+        // Real microphones always hiss a little. Exact digital silence for two seconds means Windows is
+        // feeding zeros: microphone access is off for desktop apps, or the device is muted.
+        if (silent)
+        {
+            _silentBuffers++;
+            if (_silentBuffers == 40) Blocked?.Invoke();
+        }
+        else
+        {
+            _silentBuffers = 0;
+        }
+
         Samples?.Invoke(samples);
         Level?.Invoke(ToLevel(Math.Sqrt(sum / count)));
     }

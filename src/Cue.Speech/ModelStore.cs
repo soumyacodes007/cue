@@ -20,10 +20,28 @@ public sealed class ModelStore
 
     public string FolderOf(SpeechModel model) => Path.Combine(Root, model.Id);
 
+    /// <summary>
+    /// True when every file is there with the size it had when unpacked. A truncated or damaged model would
+    /// otherwise reach the native recogniser, which does not fail gracefully.
+    /// </summary>
     public bool IsInstalled(SpeechModel model)
     {
         var folder = FolderOf(model);
-        return File.Exists(Path.Combine(folder, Marker)) && model.Files.All(f => File.Exists(Path.Combine(folder, f)));
+        var marker = Path.Combine(folder, Marker);
+        if (!File.Exists(marker)) return false;
+        var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadLines(marker))
+        {
+            var parts = line.Split('\t');
+            if (parts.Length == 2 && long.TryParse(parts[1], out var size)) sizes[parts[0]] = size;
+        }
+        foreach (var name in model.Files)
+        {
+            var file = new FileInfo(Path.Combine(folder, name));
+            if (!file.Exists || file.Length == 0) return false;
+            if (sizes.TryGetValue(name, out var expected) && file.Length != expected) return false;
+        }
+        return true;
     }
 
     /// <summary>Downloads and unpacks <paramref name="model"/> unless it is already there.</summary>
@@ -99,7 +117,9 @@ public sealed class ModelStore
         if (missing.Count > 0)
             throw new InvalidDataException("The speech model archive is missing " + string.Join(", ", missing) + ".");
 
-        File.WriteAllText(Path.Combine(staging, Marker), model.Sha256);
+        // The marker lists each file with its size, checked by IsInstalled.
+        File.WriteAllLines(Path.Combine(staging, Marker),
+            model.Files.Select(f => $"{f}\t{new FileInfo(Path.Combine(staging, f)).Length}"));
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         Directory.Move(staging, folder);
     }
