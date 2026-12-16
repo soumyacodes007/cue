@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Cue.Core/Cue.Core.csproj" />
+    <Project Path="src/Cue.Judge/Cue.Judge.csproj" />
     <Project Path="src/Cue.Speech/Cue.Speech.csproj" />
+    <Project Path="src/Cue.Windows/Cue.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Cue.Core.Tests/Cue.Core.Tests.csproj" />
