@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>Cue.App</RootNamespace>
     <AssemblyName>Cue</AssemblyName>
     <UseWPF>true</UseWPF>
@@ -25,5 +25,8 @@
     <ProjectReference Include="..\Cue.Speech\Cue.Speech.csproj" />
     <ProjectReference Include="..\Cue.Judge\Cue.Judge.csproj" />
     <ProjectReference Include="..\Cue.Windows\Cue.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>

@@ -109,7 +109,7 @@
                         <TextBlock Text="Privacy" Style="{StaticResource SectionTitle}" />
                         <CheckBox x:Name="HiddenBox" Content="Hide from screen recordings, screenshots and screen sharing" Click="OnBehaviourChanged" />
                         <TextBlock x:Name="HiddenHint" Style="{StaticResource Hint}" Margin="28,4,0,0"
-                                   Text="You still see it. Zoom, Teams, Meet, OBS, Snipping Tool and Xbox Game Bar don't. A hollow ring in the pill means hidden; a red dot means visible in recordings." />
+                                   Text="You still see it. Screen sharing and recording apps that use Windows' capture APIs (Zoom, Teams, browsers, OBS, Snipping Tool) don't. A hollow ring in the pill means hidden; a red dot means visible in recordings. Test once with the app you use." />
                         <CheckBox x:Name="ClickThroughBox" Content="Click-through: clicks pass to the app underneath" Margin="0,10,0,0" Click="OnBehaviourChanged" />
 
                         <TextBlock Text="Listening" Style="{StaticResource SectionTitle}" />
