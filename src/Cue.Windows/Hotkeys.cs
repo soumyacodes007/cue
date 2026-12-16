@@ -4,9 +4,9 @@ using System.Windows.Interop;
 namespace Cue.Windows;
 
 /// <summary>A key with modifiers, written like "Ctrl+Alt+P".</summary>
-public readonly record struct KeyGesture(ModifierKeys Modifiers, Key Key)
+public readonly record struct Shortcut(ModifierKeys Modifiers, Key Key)
 {
-    public static bool TryParse(string? text, out KeyGesture gesture)
+    public static bool TryParse(string? text, out Shortcut gesture)
     {
         gesture = default;
         if (string.IsNullOrWhiteSpace(text)) return false;
@@ -31,7 +31,7 @@ public readonly record struct KeyGesture(ModifierKeys Modifiers, Key Key)
             }
         }
         if (key is null || modifiers == ModifierKeys.None) return false;
-        gesture = new KeyGesture(modifiers, key.Value);
+        gesture = new Shortcut(modifiers, key.Value);
         return true;
     }
 
@@ -83,7 +83,7 @@ public sealed class Hotkeys : IDisposable
         var failed = new Dictionary<string, string>();
         foreach (var (action, text) in bindings)
         {
-            if (!KeyGesture.TryParse(text, out var gesture))
+            if (!Shortcut.TryParse(text, out var gesture))
             {
                 failed[action] = $"\"{text}\" is not a shortcut";
                 continue;

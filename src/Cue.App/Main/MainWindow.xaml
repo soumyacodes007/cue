@@ -1,0 +1,191 @@
+<Window x:Class="Cue.App.Main.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cue"
+        Width="820" Height="640" MinWidth="620" MinHeight="460"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/cue.ico">
+    <Grid Margin="20,14,20,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="Cue" FontSize="24" FontWeight="SemiBold" />
+                <TextBlock x:Name="Tagline" Style="{StaticResource Hint}"
+                           Text="A teleprompter that follows your voice and stays out of your screen share." />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button x:Name="StopButton" Content="Stop" Margin="0,0,8,0" Padding="14,6" Click="OnStop" Visibility="Collapsed" />
+                <Button x:Name="StartButton" Style="{DynamicResource AccentButtonStyle}" Padding="18,7" Click="OnStart">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="StartLabel" Text="Start" FontWeight="SemiBold" />
+                        <TextBlock x:Name="StartKeys" Margin="10,0,0,0" Opacity="0.75" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <TabControl x:Name="Tabs" Grid.Row="1" SelectionChanged="OnTabChanged">
+            <!-- Script -->
+            <TabItem Header="Script" x:Name="ScriptTab">
+                <DockPanel Margin="0,10,0,0">
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Import…" Click="OnImport" Padding="12,5" />
+                            <TextBlock x:Name="ScriptInfo" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0"
+                               Text="Read at your own pace; Cue keeps up and catches up if you skip. Put stage directions in [square brackets] and Cue won't wait for you to say them." />
+                    <TextBox x:Name="ScriptBox" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontSize="15" VerticalContentAlignment="Top"
+                             TextChanged="OnScriptChanged" />
+                </DockPanel>
+            </TabItem>
+
+            <!-- Checklist -->
+            <TabItem Header="Checklist" x:Name="ChecklistTab">
+                <DockPanel Margin="0,10,0,0">
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Import…" Click="OnImport" Padding="12,5" />
+                            <TextBlock x:Name="ChecklistInfo" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="ChecklistHint" DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0" />
+                    <TextBox x:Name="ChecklistBox" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" FontSize="15" VerticalContentAlignment="Top"
+                             TextChanged="OnChecklistChanged" />
+                </DockPanel>
+            </TabItem>
+
+            <!-- Settings -->
+            <TabItem Header="Settings">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
+                    <StackPanel Margin="0,0,0,20">
+
+                        <TextBlock Text="Look" Style="{StaticResource SectionTitle}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="60" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Text size" Style="{StaticResource Label}" />
+                            <Slider x:Name="FontSizeSlider" Grid.Column="1" Minimum="14" Maximum="48" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnLookChanged" Margin="0,6" />
+                            <TextBlock Grid.Column="2" Text="{Binding Value, ElementName=FontSizeSlider, StringFormat={}{0:0} px}" Style="{StaticResource Label}" Margin="10,0,0,0" />
+
+                            <TextBlock Grid.Row="1" Text="Width" Style="{StaticResource Label}" />
+                            <Slider x:Name="WidthSlider" Grid.Row="1" Grid.Column="1" Minimum="320" Maximum="1400" TickFrequency="20" IsSnapToTickEnabled="True" ValueChanged="OnLookChanged" Margin="0,6" />
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Value, ElementName=WidthSlider, StringFormat={}{0:0} px}" Style="{StaticResource Label}" Margin="10,0,0,0" />
+
+                            <TextBlock Grid.Row="2" Text="Lines shown" Style="{StaticResource Label}" />
+                            <Slider x:Name="LinesSlider" Grid.Row="2" Grid.Column="1" Minimum="1" Maximum="6" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnLookChanged" Margin="0,6" />
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding Value, ElementName=LinesSlider}" Style="{StaticResource Label}" Margin="10,0,0,0" />
+
+                            <TextBlock Grid.Row="3" Text="Words highlighted" Style="{StaticResource Label}" />
+                            <Slider x:Name="HighlightSlider" Grid.Row="3" Grid.Column="1" Minimum="1" Maximum="15" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnLookChanged" Margin="0,6" />
+                            <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding Value, ElementName=HighlightSlider}" Style="{StaticResource Label}" Margin="10,0,0,0" />
+                        </Grid>
+                        <CheckBox x:Name="ShowPaceBox" Content="Show pace and time left" Margin="0,8,0,0" Click="OnLookChanged" />
+
+                        <TextBlock Text="Where it sits" Style="{StaticResource SectionTitle}" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Display" Style="{StaticResource Label}" Width="170" />
+                            <ComboBox x:Name="MonitorBox" MinWidth="320" SelectionChanged="OnMonitorChanged" />
+                            <Button Content="Back to top centre" Margin="10,0,0,0" Padding="12,5" Click="OnResetPosition" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                   Text="It starts at the top centre, right under a laptop webcam. Drag it anywhere; drop it near the top centre and it snaps back." />
+
+                        <TextBlock Text="Privacy" Style="{StaticResource SectionTitle}" />
+                        <CheckBox x:Name="HiddenBox" Content="Hide from screen recordings, screenshots and screen sharing" Click="OnBehaviourChanged" />
+                        <TextBlock x:Name="HiddenHint" Style="{StaticResource Hint}" Margin="28,4,0,0"
+                                   Text="You still see it. Zoom, Teams, Meet, OBS, Snipping Tool and Xbox Game Bar don't. A hollow ring in the pill means hidden; a red dot means visible in recordings." />
+                        <CheckBox x:Name="ClickThroughBox" Content="Click-through: clicks pass to the app underneath" Margin="0,10,0,0" Click="OnBehaviourChanged" />
+
+                        <TextBlock Text="Listening" Style="{StaticResource SectionTitle}" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Microphone" Style="{StaticResource Label}" Width="170" />
+                            <ComboBox x:Name="MicBox" MinWidth="320" SelectionChanged="OnMicChanged" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBlock Text="Speech model" Style="{StaticResource Label}" Width="170" />
+                            <ComboBox x:Name="ModelBox" MinWidth="320" DisplayMemberPath="Title" SelectionChanged="OnModelChanged" />
+                            <Button x:Name="DownloadButton" Content="Download now" Margin="10,0,0,0" Padding="12,5" Click="OnDownload" />
+                        </StackPanel>
+                        <TextBlock x:Name="ModelStatus" Style="{StaticResource Hint}" Margin="170,6,0,0" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                   Text="Speech is recognised on this PC. Your voice never leaves it." />
+
+                        <TextBlock Text="Checklist AI (optional)" Style="{StaticResource SectionTitle}" />
+                        <CheckBox x:Name="JudgeBox" Content="Use an AI model to tell when I've covered a point in my own words" Click="OnJudgeChanged" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="28,4,0,8"
+                                   Text="Without it, Cue matches a point's key words. With it, only the text you said about the current point is sent to the service you pick." />
+                        <Grid x:Name="JudgePanel">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Service" Style="{StaticResource Label}" />
+                            <ComboBox x:Name="ServiceBox" Grid.Column="1" Margin="0,4" SelectionChanged="OnServiceChanged" />
+                            <TextBlock Grid.Row="1" Text="Address" Style="{StaticResource Label}" />
+                            <TextBox x:Name="BaseUrlBox" Grid.Row="1" Grid.Column="1" Margin="0,4" LostFocus="OnJudgeChanged" />
+                            <TextBlock Grid.Row="2" Text="Model" Style="{StaticResource Label}" />
+                            <TextBox x:Name="ModelNameBox" Grid.Row="2" Grid.Column="1" Margin="0,4" LostFocus="OnJudgeChanged" />
+                            <TextBlock Grid.Row="3" Text="API key" Style="{StaticResource Label}" />
+                            <PasswordBox x:Name="KeyBox" Grid.Row="3" Grid.Column="1" Margin="0,4" LostFocus="OnKeyChanged" />
+                            <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button Content="Test" Padding="14,5" Click="OnTestJudge" />
+                                <TextBlock x:Name="JudgeStatus" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="Shortcuts" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                                   Text="They work from any app. Click a box and press new keys; Esc keeps the old ones." />
+                        <ItemsControl x:Name="ShortcutList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="320" />
+                                            <ColumnDefinition Width="200" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Description}" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1" Text="{Binding Keys, Mode=OneWay}" IsReadOnly="True" Tag="{Binding Action}"
+                                                 PreviewKeyDown="OnShortcutKey" Cursor="Hand" />
+                                        <TextBlock Grid.Column="2" Text="{Binding Problem}" Foreground="{StaticResource CueWarning}"
+                                                   VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" FontSize="12" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Reset shortcuts" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="12,5" Click="OnResetShortcuts" />
+
+                        <TextBlock Text="App" Style="{StaticResource SectionTitle}" />
+                        <CheckBox x:Name="UpdatesBox" Content="Check for updates when Cue starts" Click="OnBehaviourChanged" />
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button x:Name="UpdateButton" Content="Check now" Padding="12,5" Click="OnCheckUpdates" />
+                            <TextBlock x:Name="VersionText" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock x:Name="Footer" Grid.Row="2" Style="{StaticResource Hint}" Margin="0,10,0,0" />
+    </Grid>
+</Window>

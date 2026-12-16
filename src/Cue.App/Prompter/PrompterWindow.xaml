@@ -1,0 +1,71 @@
+<Window x:Class="Cue.App.Prompter.PrompterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:p="clr-namespace:Cue.App.Prompter"
+        Title="Cue prompter"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        SizeToContent="Height"
+        Width="560"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType">
+    <Border x:Name="Shell"
+            Background="Black"
+            CornerRadius="0,0,20,20"
+            BorderBrush="#2AFFFFFF"
+            BorderThickness="1,0,1,1"
+            Padding="22,6,22,14"
+            Cursor="Hand">
+        <Border.ContextMenu>
+            <ContextMenu x:Name="Menu">
+                <MenuItem x:Name="PauseItem" Header="Pause" Click="OnMenu" Tag="StartPause" />
+                <MenuItem Header="Restart from the top" Click="OnMenu" Tag="Restart" />
+                <Separator />
+                <MenuItem x:Name="HiddenItem" Header="Hide from recordings" IsCheckable="True" Click="OnMenu" Tag="ToggleHidden" />
+                <MenuItem x:Name="ClickThroughItem" Header="Click-through" IsCheckable="True" Click="OnMenu" Tag="ToggleClickThrough" />
+                <MenuItem Header="Back to top centre" Click="OnMenu" Tag="ResetPosition" />
+                <Separator />
+                <MenuItem Header="Open Cue" Click="OnMenu" Tag="Open" />
+                <MenuItem Header="Stop" Click="OnMenu" Tag="Stop" />
+            </ContextMenu>
+        </Border.ContextMenu>
+        <DockPanel>
+            <Grid DockPanel.Dock="Top" Height="18" Margin="0,0,0,6">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Width="12" Height="12" Margin="0,0,7,0">
+                        <Ellipse x:Name="LevelDot" Width="7" Height="7" Fill="#FFB84D" RenderTransformOrigin="0.5,0.5">
+                            <Ellipse.RenderTransform>
+                                <ScaleTransform x:Name="LevelScale" ScaleX="1" ScaleY="1" />
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                    </Grid>
+                    <TextBlock x:Name="StatusText" Foreground="#8C8C94" FontSize="11.5" VerticalAlignment="Center" Text="Listening" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="PaceText" Foreground="#8C8C94" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBlock x:Name="ClickThroughGlyph" Text="⇣" Foreground="#8C8C94" FontSize="11" VerticalAlignment="Center"
+                               Margin="0,0,8,0" Visibility="Collapsed" ToolTip="Click-through is on (Ctrl+Alt+T)" />
+                    <Grid Width="10" Height="10" ToolTip="Hidden from screen recordings">
+                        <Ellipse x:Name="CaptureRing" Stroke="#8C8C94" StrokeThickness="1.4" />
+                        <Ellipse x:Name="CaptureDot" Fill="#FF5A52" Visibility="Collapsed">
+                            <Ellipse.Effect>
+                                <DropShadowEffect Color="#FF5A52" BlurRadius="8" ShadowDepth="0" Opacity="0.9" />
+                            </Ellipse.Effect>
+                        </Ellipse>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+            <Grid>
+                <p:ScriptView x:Name="Script" />
+                <p:ChecklistView x:Name="Checklist" Visibility="Collapsed" />
+                <TextBlock x:Name="Message" Foreground="White" TextWrapping="Wrap" Visibility="Collapsed" VerticalAlignment="Top" />
+            </Grid>
+        </DockPanel>
+    </Border>
+</Window>

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>Cue.App</RootNamespace>
+    <AssemblyName>Cue</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\cue.ico</ApplicationIcon>
+    <StartupObject>Cue.App.Program</StartupObject>
+    <!-- WPF0001: the Fluent theme (ThemeMode) is marked experimental. WFO0003: WPF, not WinForms, owns DPI here (app.manifest). -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\cue.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WinForms is only here for the tray icon; keep its names out of the WPF code. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Cue.Core\Cue.Core.csproj" />
+    <ProjectReference Include="..\Cue.Speech\Cue.Speech.csproj" />
+    <ProjectReference Include="..\Cue.Judge\Cue.Judge.csproj" />
+    <ProjectReference Include="..\Cue.Windows\Cue.Windows.csproj" />
+  </ItemGroup>
+</Project>
