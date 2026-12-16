@@ -1,0 +1,10 @@
+bin/
+obj/
+publish/
+Releases/
+*.user
+.vs/
+.vscode/
+TestResults/
+*.wav
+models/
