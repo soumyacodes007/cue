@@ -28,6 +28,9 @@ public abstract class Presentation
     public abstract void Nudge(int steps);
     public abstract void Restart();
 
+    /// <summary>Listening stopped mid-utterance (pause); the next words begin a new one.</summary>
+    public abstract void EndUtterance();
+
     public static Presentation Create(CueMode mode, string text) => mode switch
     {
         CueMode.Checklist => new ChecklistPresentation(new ChecklistSession(text)) { Source = text },
@@ -40,9 +43,10 @@ public sealed class ScriptPresentation(ScriptSession session) : Presentation
     public ScriptSession Session { get; } = session;
     public override CueMode Mode => CueMode.Script;
     public override bool IsFinished => Session.IsFinished;
-    public override bool IsEmpty => Session.Tokens.Count == 0;
+    public override bool IsEmpty => Total == 0;   // a script of only [cues] has nothing to follow
     public override int Done => Session.Follower.SpokenWordsBefore(Session.Position);
-    public override int Total => Session.Follower.SpokenWordsBefore(Session.Tokens.Count);
+    public override void EndUtterance() => Session.EndUtterance();
+    public override int Total => Session.Follower.SpokenWords;
 
     public override event Action? Moved
     {
@@ -65,6 +69,7 @@ public sealed class ChecklistPresentation(ChecklistSession session) : Presentati
     public override bool IsFinished => Session.IsFinished;
     public override bool IsEmpty => Session.Items.Count == 0;
     public override int Done => Session.Position;
+    public override void EndUtterance() => Session.EndUtterance();
     public override int Total => Session.Items.Count;
 
     public override event Action? Moved

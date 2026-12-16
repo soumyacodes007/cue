@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
-using System.Windows;
 using System.Windows.Threading;
 using Cue.App.Prompter;
 using Cue.Core.Pacing;
@@ -9,6 +8,7 @@ using Cue.Core.Settings;
 using Cue.Judge;
 using Cue.Speech;
 using Cue.Windows;
+using Microsoft.Win32;
 
 namespace Cue.App;
 
@@ -29,11 +29,13 @@ public sealed class Controller : IDisposable
     private readonly SettingsStore _store = new(Path.Combine(DataFolder, "settings.json"));
     private readonly ModelStore _models = new(Path.Combine(DataFolder, "models"), Http);
     private readonly Microphone _mic = new();
+    private readonly FileAudio? _file;
     private readonly Hotkeys _hotkeys = new();
     private readonly PaceMeter _pace;
     private readonly Stopwatch _talkClock = new();
     private readonly DispatcherTimer _saveTimer;
     private readonly DispatcherTimer _paceTimer;
+    private readonly DispatcherTimer _finishTimer;
 
     private PrompterWindow? _pill;
     private StreamingRecognizer? _recognizer;
@@ -43,9 +45,12 @@ public sealed class Controller : IDisposable
     private JudgeLoop? _judge;
     private float _level;
     private bool _levelQueued;
-    private string? _judgeNote;
+    private string? _note;            // a problem worth showing in the pill's status line
 
-    private readonly FileAudio? _file;
+    // What was last applied, so a slider drag doesn't re-register hotkeys or restart the microphone.
+    private string? _appliedHotkeys;
+    private string? _appliedJudge;
+    private string? _appliedMic;
 
     /// <param name="audioFile">A WAV file to play in place of the microphone (Cue.exe --audio file.wav).</param>
     public Controller(Dispatcher ui, string? audioFile = null)
@@ -55,33 +60,51 @@ public sealed class Controller : IDisposable
         Settings = _store.Load();
         _saveTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => SaveNow(), ui) { IsEnabled = false };
         _paceTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => UpdatePace(), ui) { IsEnabled = false };
+        _finishTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => FreeMicAfterFinish(), ui) { IsEnabled = false };
 
         _hotkeys.Pressed += Run;
         _mic.Samples += samples => _recognizer?.Accept(samples);
         _mic.Level += OnLevel;
+        _mic.Blocked += () => _ui.BeginInvoke(() => SetNote("No sound from the microphone · check Windows microphone access"));
+        _mic.Lost += ex => _ui.BeginInvoke(() =>
+        {
+            Log.Error(ex);
+            Pause();
+            SetNote("The microphone stopped · " + ex.Message);
+        });
         if (audioFile is not null)
         {
             _file = new FileAudio(audioFile);
             _file.Samples += samples => _recognizer?.Accept(samples);
             _file.Level += OnLevel;
         }
-        _mic.Lost += ex => _ui.BeginInvoke(() =>
-        {
-            Pause();
-            _pill?.ShowMessage("The microphone stopped: " + ex.Message);
-        });
+
+        // Sleeping drops the audio device; monitors come and go.
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
     public CueSettings Settings { get; }
     public CueState State { get; private set; } = CueState.Stopped;
     public ModelStore Models => _models;
+    public bool IsPresenting => State is not CueState.Stopped;
+    public CueMode? PresentingMode => IsPresenting ? _presentation?.Mode : null;
 
     /// <summary>Speech model status for the main window: "Ready", "Downloading 40%", an error…</summary>
     public string SpeechStatus { get; private set; } = "";
 
+    /// <summary>"42% read" or "3 of 7 covered" while presenting.</summary>
+    public string Progress => _presentation is null || !IsPresenting ? ""
+        : _presentation is ChecklistPresentation ? $"{_presentation.Done} of {_presentation.Total} covered"
+        : $"{(_presentation.Total == 0 ? 0 : 100 * _presentation.Done / _presentation.Total)}% read";
+
     public event Action? StateChanged;
+    public event Action? ProgressChanged;
     public event Action? SpeechStatusChanged;
     public event Action? OpenRequested;
+
+    /// <summary>Something the person should read in the main window (e.g. "paste a script first").</summary>
+    public event Action<string>? Notice;
 
     /// <summary>Shortcuts another app owns, by action, with the reason.</summary>
     public IReadOnlyDictionary<string, string> HotkeyProblems { get; private set; } = new Dictionary<string, string>();
@@ -91,7 +114,14 @@ public sealed class Controller : IDisposable
         ApplySettings();
         var model = SpeechModels.Find(Settings.SpeechModel);
         SetSpeechStatus(_models.IsInstalled(model) ? "Ready" : $"Not downloaded yet ({model.SizeText})");
-        if (_models.IsInstalled(model)) _ = EnsureRecognizerAsync(); // warm up so Start is instant
+        if (_models.IsInstalled(model)) _ = WarmUpAsync();
+    }
+
+    /// <summary>Loads the recogniser in the background so the first Start is instant.</summary>
+    private async Task WarmUpAsync()
+    {
+        try { await EnsureRecognizerAsync(); }
+        catch (Exception ex) { Log.Error(ex); }
     }
 
     // ---------- commands ----------
@@ -102,8 +132,8 @@ public sealed class Controller : IDisposable
         {
             case HotkeyActions.StartPause: StartOrPause(); break;
             case HotkeyActions.Restart: Restart(); break;
-            case HotkeyActions.Back: _presentation?.Back(); _pace.Reset(); break;
-            case HotkeyActions.Forward: _presentation?.Forward(); _pace.Reset(); break;
+            case HotkeyActions.Back: Move(p => p.Back()); break;
+            case HotkeyActions.Forward: Move(p => p.Forward()); break;
             case HotkeyActions.Stop: Stop(); break;
             case HotkeyActions.ToggleHidden:
                 Settings.HideFromRecordings = !Settings.HideFromRecordings;
@@ -114,11 +144,19 @@ public sealed class Controller : IDisposable
                 SettingsChanged();
                 break;
             case "ResetPosition":
+                Settings.Monitor = null;
                 Settings.OffsetX = Settings.OffsetY = null;
                 SettingsChanged();
                 break;
             case "Open": OpenRequested?.Invoke(); break;
         }
+    }
+
+    private void Move(Action<Presentation> move)
+    {
+        if (_presentation is null || !IsPresenting) return;
+        move(_presentation);
+        _pace.Reset();
     }
 
     public void StartOrPause()
@@ -132,18 +170,25 @@ public sealed class Controller : IDisposable
         }
     }
 
-    /// <summary>Starts presenting the current mode's text; an unchanged text resumes where it stopped.</summary>
-    public async void Start()
+    /// <summary>Starts presenting; an unchanged text resumes where it stopped.</summary>
+    /// <param name="mode">Script or checklist; null uses the mode last shown in the main window.</param>
+    public async void Start(CueMode? mode = null)
     {
         if (State is CueState.Preparing or CueState.Listening) return;
+        if (mode is { } m && m != Settings.Mode)
+        {
+            Settings.Mode = m;
+            SaveSoon();
+        }
         var text = Settings.Mode == CueMode.Checklist ? Settings.Checklist : Settings.Script;
         if (_presentation is null || _presentation.Mode != Settings.Mode || _presentation.Source != text)
             SetPresentation(Presentation.Create(Settings.Mode, text));
         if (_presentation!.IsEmpty)
         {
             OpenRequested?.Invoke();
-            MessageBox.Show(Settings.Mode == CueMode.Checklist ? "Add a talking point or two first." : "Paste or import a script first.",
-                "Cue", MessageBoxButton.OK, MessageBoxImage.Information);
+            Notice?.Invoke(Settings.Mode == CueMode.Checklist
+                ? "Add a talking point or two first, one per line."
+                : "Paste or import a script first. Text in [brackets] alone has nothing to follow.");
             return;
         }
 
@@ -155,8 +200,10 @@ public sealed class Controller : IDisposable
         }
         catch (Exception ex)
         {
+            Log.Error(ex);
             SetState(CueState.Stopped);
-            _pill?.ShowMessage("Speech recognition could not start: " + ex.Message);
+            _pill?.ShowMessage("Speech recognition could not start · " + ex.Message);
+            Notice?.Invoke("Speech recognition could not start: " + ex.Message);
             return;
         }
         if (State != CueState.Preparing) return;   // stopped while loading
@@ -168,17 +215,21 @@ public sealed class Controller : IDisposable
     private void Listen()
     {
         if (_presentation is null || _recognizer is null) return;
+        _finishTimer.Stop();
         try
         {
             if (_file is not null) _file.Start();
             else _mic.Start(Settings.Microphone);
+            _appliedMic = Settings.Microphone;
         }
         catch (Exception ex)
         {
+            Log.Error(ex);
             SetState(CueState.Paused);
-            _pill?.ShowMessage("No microphone could be opened: " + ex.Message);
+            SetNote("No microphone could be opened · " + ex.Message);
             return;
         }
+        _note = null;
         _pace.Reset();
         _talkClock.Start();
         _paceTimer.Start();
@@ -188,31 +239,46 @@ public sealed class Controller : IDisposable
     public void Pause()
     {
         if (State is not (CueState.Listening or CueState.Finished)) return;
+        StopListening();
+        if (State == CueState.Listening) SetState(CueState.Paused);
+    }
+
+    private void StopListening()
+    {
+        _finishTimer.Stop();
         _mic.Stop();
         _file?.Stop();
         _recognizer?.EndUtterance();
+        _presentation?.EndUtterance();   // its final may arrive after we stop listening
         _talkClock.Stop();
         _paceTimer.Stop();
-        if (State == CueState.Listening) SetState(CueState.Paused);
+        _pill?.SetLevel(0);
     }
 
     public void Restart()
     {
-        if (_presentation is null) { Start(); return; }
+        if (_presentation is null || State == CueState.Stopped) { Start(); return; }
         _presentation.Restart();
         _file?.Rewind();
         _pace.Reset();
         if (State is CueState.Finished or CueState.Paused) Listen();
-        else if (State == CueState.Stopped) Start();
     }
 
     public void Stop()
     {
         if (State == CueState.Stopped) return;
-        Pause();
+        StopListening();
         SetState(CueState.Stopped);
-        _pill?.Hide();
+        _pill?.Disappear();
     }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend) _ui.BeginInvoke(Pause);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        _ui.BeginInvoke(Place, DispatcherPriority.Background);
 
     // ---------- speech ----------
 
@@ -226,22 +292,24 @@ public sealed class Controller : IDisposable
         try
         {
             var recognizer = await _loading;
-            _recognizer?.Dispose();
+            var old = _recognizer;
             _recognizer = recognizer;
             _recognizerModel = model.Id;
-            recognizer.PartialText += text => _ui.BeginInvoke(() => Heard(text, final: false));
-            recognizer.FinalText += text => _ui.BeginInvoke(() => Heard(text, final: true));
+            old?.Dispose();
+            recognizer.PartialText += text => _ui.BeginInvoke(() => Heard(recognizer, text, final: false));
+            recognizer.FinalText += text => _ui.BeginInvoke(() => Heard(recognizer, text, final: true));
             recognizer.Failed += ex => _ui.BeginInvoke(() =>
             {
+                Log.Error(ex);
                 Pause();
-                _pill?.ShowMessage("Speech recognition stopped: " + ex.Message);
+                SetNote("Speech recognition stopped · " + ex.Message);
             });
             SetSpeechStatus("Ready");
             return recognizer;
         }
         catch (Exception ex)
         {
-            SetSpeechStatus("Failed: " + ex.Message);
+            SetSpeechStatus("Failed · " + ex.Message);
             throw;
         }
         finally
@@ -256,28 +324,33 @@ public sealed class Controller : IDisposable
         {
             var progress = new Progress<double>(p =>
             {
-                var text = $"Downloading the speech model {p * 100:0}% of {model.SizeText}";
-                SetSpeechStatus(text);
-                if (State == CueState.Preparing) _pill?.ShowMessage(text + "… (only once)");
+                SetSpeechStatus($"Downloading {p * 100:0}% of {model.SizeText}");
+                if (State == CueState.Preparing) _pill?.ShowMessage($"Downloading speech recognition · {p * 100:0}% of {model.SizeText}, only once");
             });
+            var watch = Stopwatch.StartNew();
             await _models.InstallAsync(model, progress);
+            Log.Info($"Downloaded {model.Id} in {watch.Elapsed.TotalSeconds:0} s");
         }
         SetSpeechStatus("Loading…");
         if (State == CueState.Preparing) _pill?.ShowMessage("Loading speech recognition…");
         var folder = _models.FolderOf(model);
-        return await Task.Run(() => StreamingRecognizer.Load(folder, model));
+        var load = Stopwatch.StartNew();
+        var recognizer = await Task.Run(() => StreamingRecognizer.Load(folder, model));
+        Log.Info($"Loaded {model.Id} in {load.ElapsedMilliseconds} ms");
+        return recognizer;
     }
 
     /// <summary>Downloads the chosen model now (from Settings) instead of on first Start.</summary>
     public async Task DownloadModelAsync()
     {
         try { await EnsureRecognizerAsync(); }
-        catch (Exception) { /* status already shows the error */ }
+        catch (Exception ex) { Log.Error(ex); /* the status line shows it */ }
     }
 
-    private void Heard(string text, bool final)
+    private void Heard(StreamingRecognizer from, string text, bool final)
     {
-        if (_presentation is null || State != CueState.Listening) return;
+        // Ignore a replaced recogniser, and anything heard while not listening.
+        if (from != _recognizer || _presentation is null || State != CueState.Listening) return;
         if (final) _presentation.HearFinal(text);
         else _presentation.HearPartial(text);
         _judge?.Heard();
@@ -300,40 +373,48 @@ public sealed class Controller : IDisposable
     private void SetPresentation(Presentation presentation)
     {
         if (_presentation is not null) _presentation.Moved -= OnMoved;
-        _judge?.Dispose();
-        _judge = null;
         _presentation = presentation;
         presentation.Moved += OnMoved;
         _file?.Rewind();
         _pace.Reset();
         _talkClock.Reset();
+        _appliedJudge = null;
         CreateJudge();
     }
 
+    private string JudgeSignature() =>
+        $"{_presentation?.GetHashCode()}|{Settings.JudgeEnabled}|{Settings.JudgeBaseUrl}|{Settings.JudgeModel}|{Settings.JudgeKeyProtected}";
+
     private void CreateJudge()
     {
+        var signature = JudgeSignature();
+        if (signature == _appliedJudge) return;
+        _appliedJudge = signature;
+
         _judge?.Dispose();
         _judge = null;
-        _judgeNote = null;
         if (_presentation is not ChecklistPresentation checklist || !Settings.JudgeEnabled) return;
         var key = Secrets.Unprotect(Settings.JudgeKeyProtected);
         if (key.Length == 0 && !IsLocal(Settings.JudgeBaseUrl))
         {
-            _judgeNote = "AI judge needs a key";
+            SetNote("Checklist AI needs an API key");
+            return;
+        }
+        if (!Uri.TryCreate(Settings.JudgeBaseUrl, UriKind.Absolute, out _))
+        {
+            SetNote("Checklist AI address is not a web address");
             return;
         }
         var judge = new ChatTopicJudge(Http, Settings.JudgeBaseUrl, Settings.JudgeModel, key);
         _judge = new JudgeLoop(checklist.Session, judge, action => _ui.BeginInvoke(action));
         _judge.Failed += message =>
         {
-            _judgeNote = "AI judge: " + Shorten(message, 60);
-            UpdateStatus();
+            Log.Info("Checklist AI: " + message);
+            SetNote("Checklist AI · " + Shorten(message, 70));
         };
         _judge.Answered += _ =>
         {
-            if (_judgeNote is null) return;
-            _judgeNote = null;
-            UpdateStatus();
+            if (_note?.StartsWith("Checklist AI", StringComparison.Ordinal) == true) SetNote(null);
         };
     }
 
@@ -344,29 +425,34 @@ public sealed class Controller : IDisposable
 
     private void OnMoved()
     {
-        if (_presentation is null || _pill is null) return;
-        switch (_presentation)
+        if (_presentation is null) return;
+        if (_pill is not null)
         {
-            case ScriptPresentation s: _pill.Script.SetPosition(s.Session.Position); break;
-            case ChecklistPresentation c: _pill.Checklist.SetPosition(c.Session.Position); break;
+            switch (_presentation)
+            {
+                case ScriptPresentation s: _pill.Script.SetPosition(s.Session.Position); break;
+                case ChecklistPresentation c: _pill.Checklist.SetPosition(c.Session.Position); break;
+            }
         }
         _pace.Record(_presentation.Done);
         UpdatePace();
+        ProgressChanged?.Invoke();
+
         if (_presentation.IsFinished && State == CueState.Listening)
         {
             SetState(CueState.Finished);
-            // Keep listening a moment so the last words land, then free the microphone.
-            var timer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (t, _) =>
-            {
-                ((DispatcherTimer)t!).Stop();
-                if (State == CueState.Finished) { _mic.Stop(); _file?.Stop(); _talkClock.Stop(); _paceTimer.Stop(); }
-            }, _ui);
-            timer.Start();
+            _finishTimer.Start();   // keep listening a moment so the last words land, then free the microphone
         }
         else if (!_presentation.IsFinished && State == CueState.Finished)
         {
             Listen();
         }
+    }
+
+    private void FreeMicAfterFinish()
+    {
+        _finishTimer.Stop();
+        if (State == CueState.Finished) StopListening();
     }
 
     private void ShowPill()
@@ -375,7 +461,7 @@ public sealed class Controller : IDisposable
         {
             _pill = new PrompterWindow();
             _pill.Command += Run;
-            _pill.Nudge += steps => { _presentation?.Nudge(steps); _pace.Reset(); };
+            _pill.Nudge += steps => Move(p => p.Nudge(steps));
             _pill.Dragged += OnDragged;
             _pill.PlacementChanged += Place;
             _pill.ApplyLook(Settings);
@@ -383,7 +469,7 @@ public sealed class Controller : IDisposable
             _pill.SetClickThrough(Settings.ClickThrough);
         }
         ShowCurrentView();
-        if (!_pill.IsVisible) _pill.Show();
+        if (!_pill.IsShown) _pill.Appear();
         Place();
         UpdateStatus();
         UpdatePace();
@@ -407,7 +493,7 @@ public sealed class Controller : IDisposable
 
     private void Place()
     {
-        if (_pill is null || _pill.Handle == 0) return;
+        if (_pill is null || _pill.Handle == 0 || !_pill.IsVisible) return;
         var monitor = Monitors.Find(Settings.Monitor);
         _pill.SetFloating((Settings.OffsetY ?? 0) > 0);
         Placement.TopCentre(_pill.Handle, monitor, Settings.OffsetX ?? 0, Settings.OffsetY ?? 0);
@@ -422,35 +508,52 @@ public sealed class Controller : IDisposable
         Settings.OffsetY = y == 0 ? null : y;
         Place();   // snaps to the top centre when close, and fixes the corners
         SaveSoon();
+        StateChanged?.Invoke();
     }
 
     private void SetState(CueState state)
     {
+        if (State != state) Log.Info($"{State} -> {state}");
         State = state;
         UpdateStatus();
         StateChanged?.Invoke();
+        ProgressChanged?.Invoke();
     }
+
+    private void SetNote(string? note)
+    {
+        _note = note;
+        UpdateStatus();
+    }
+
+    private string Keys(string action) =>
+        Settings.Hotkeys.TryGetValue(action, out var k) && Shortcut.TryParse(k, out var g) ? g.Display() : "";
 
     private void UpdateStatus()
     {
         if (_pill is null) return;
-        var keys = Settings.Hotkeys.TryGetValue(HotkeyActions.StartPause, out var k) && Shortcut.TryParse(k, out var g) ? g.Display() : "";
-        var (status, listening) = State switch
+        var status = State switch
         {
-            CueState.Preparing => ("Getting ready…", false),
-            CueState.Listening => ("Listening", true),
-            CueState.Paused => ($"Paused · click or {keys}", false),
-            CueState.Finished => ("Done · Ctrl+Alt+R to restart", false),
-            _ => ("Stopped", false),
+            CueState.Preparing => "Getting ready",
+            CueState.Listening => "Listening",
+            CueState.Paused => "Paused",
+            CueState.Finished => "Done",
+            _ => "Stopped",
         };
-        if (_presentation is ChecklistPresentation && State == CueState.Listening)
-            status += _judgeNote is not null ? $" · {_judgeNote}" : _judge is not null ? " · AI" : " · key words";
-        _pill.SetStatus(status, listening);
+        var hint = State switch
+        {
+            CueState.Paused => $"Click or {Keys(HotkeyActions.StartPause)} to resume",
+            CueState.Finished => $"{Keys(HotkeyActions.Restart)} to start over",
+            CueState.Listening when _presentation is ChecklistPresentation && _judge is null => "Key words",
+            _ => "",
+        };
+        _pill.SetStatus(status, _note ?? hint, State == CueState.Listening, _note is not null);
     }
 
     private void UpdatePace()
     {
-        if (_pill is null || _presentation is null || !Settings.ShowPace) return;
+        if (_pill is null || _presentation is null) return;
+        if (!Settings.ShowPace) { _pill.SetPace(""); return; }
         if (_presentation is ChecklistPresentation)
         {
             _pill.SetPace($"{_presentation.Done}/{_presentation.Total} · {PaceMeter.Format(_talkClock.Elapsed)}");
@@ -458,7 +561,7 @@ public sealed class Controller : IDisposable
         }
         var left = _pace.TimeLeft(_presentation.Total - _presentation.Done);
         var wpm = _pace.WordsPerMinute;
-        _pill.SetPace(wpm is { } w ? $"{w:0} wpm · {PaceMeter.Format(left)} left" : $"~{PaceMeter.Format(left)} left");
+        _pill.SetPace(wpm is { } w ? $"{w:0} wpm · {PaceMeter.Format(left)} left" : $"{PaceMeter.Format(left)} left");
     }
 
     // ---------- settings ----------
@@ -473,20 +576,65 @@ public sealed class Controller : IDisposable
     private void ApplySettings()
     {
         Settings.Normalized();
-        HotkeyProblems = _hotkeys.Register(Settings.Hotkeys);
+
+        var hotkeys = string.Join(';', Settings.Hotkeys.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value));
+        if (hotkeys != _appliedHotkeys)
+        {
+            _appliedHotkeys = hotkeys;
+            HotkeyProblems = _hotkeys.Register(Settings.Hotkeys);
+        }
+
         if (_pill is not null)
         {
             _pill.ApplyLook(Settings);
             _pill.SetHiddenFromRecordings(Settings.HideFromRecordings);
             _pill.SetClickThrough(Settings.ClickThrough);
             Place();
-            ShowCurrentView();
             UpdateStatus();
             UpdatePace();
         }
-        if (_presentation is ChecklistPresentation) CreateJudge();
-        if (State == CueState.Listening && _mic.IsRunning) _mic.Start(Settings.Microphone);
+        CreateJudge();
+        if (State == CueState.Listening && _file is null && Settings.Microphone != _appliedMic)
+        {
+            try
+            {
+                _mic.Start(Settings.Microphone);
+                _appliedMic = Settings.Microphone;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                Pause();
+                SetNote("That microphone could not be opened · " + ex.Message);
+            }
+        }
+        ApplyAutostart();
         StateChanged?.Invoke();
+    }
+
+    private void ApplyAutostart()
+    {
+        try
+        {
+            if (Autostart.IsEnabled("Cue") == Settings.StartWithWindows) return;
+            Autostart.Set("Cue", Settings.StartWithWindows, $"\"{LauncherPath()}\" --hidden");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Log.Error(ex);
+        }
+    }
+
+    /// <summary>The exe that survives updates: the installer's launcher if installed, else this exe.</summary>
+    private static string LauncherPath()
+    {
+        var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Cue.exe");
+        var folder = Path.GetDirectoryName(exe)!;
+        var parent = Path.GetDirectoryName(folder);
+        if (Path.GetFileName(folder).Equals("current", StringComparison.OrdinalIgnoreCase) && parent is not null &&
+            File.Exists(Path.Combine(parent, "Update.exe")) && File.Exists(Path.Combine(parent, "Cue.exe")))
+            return Path.Combine(parent, "Cue.exe");
+        return exe;
     }
 
     /// <summary>Picks up a different speech model on the next Start.</summary>
@@ -507,7 +655,10 @@ public sealed class Controller : IDisposable
     {
         _saveTimer.Stop();
         try { _store.Save(Settings); }
-        catch (IOException) { /* try again on the next change */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error(ex);   // tried again on the next change
+        }
     }
 
     private void SetSpeechStatus(string status)
@@ -518,6 +669,8 @@ public sealed class Controller : IDisposable
 
     public void Dispose()
     {
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SaveNow();
         _mic.Dispose();
         _file?.Dispose();

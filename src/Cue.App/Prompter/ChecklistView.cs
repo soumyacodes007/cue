@@ -10,16 +10,16 @@ namespace Cue.App.Prompter;
 /// </summary>
 public sealed class ChecklistView : FrameworkElement
 {
-    private static readonly Brush Bright = Freeze(new SolidColorBrush(Colors.White));
-    private static readonly Brush Dim = Freeze(new SolidColorBrush(Color.FromRgb(0x7C, 0x7C, 0x84)));
-    private static readonly Brush Done = Freeze(new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x62)));
-    private static readonly Brush Accent = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0xB8, 0x4D)));
+    private static readonly Brush Bright = Freeze(new SolidColorBrush(Color.FromRgb(0xF4, 0xF4, 0xF5)));
+    private static readonly Brush Ahead = Freeze(new SolidColorBrush(Color.FromRgb(0x74, 0x74, 0x7B)));
+    private static readonly Brush Done = Freeze(new SolidColorBrush(Color.FromRgb(0x48, 0x48, 0x4E)));
 
     private IReadOnlyList<string> _items = [];
     private readonly List<(double Top, double Height)> _rows = [];
     private double _layoutWidth = -1;
-    private Typeface _typeface = new("Segoe UI");
+    private readonly Typeface _typeface = new(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, FontWeights.Medium, FontStretches.Normal);
     private double _offset;          // pixels scrolled, animated
+    private bool _snap = true;
     private TimeSpan _lastFrame;
     private bool _animating;
 
@@ -27,17 +27,17 @@ public sealed class ChecklistView : FrameworkElement
     public int VisibleLines { get; set; } = 3;
     public double FontSizePx { get; set; } = 22;
 
-    private double LineHeight => Math.Round(FontSizePx * 1.38);
-    private double Gap => Math.Round(FontSizePx * 0.35);
-    private double MarkWidth => FontSizePx * 1.1;
+    private double LineHeight => Math.Round(FontSizePx * 1.36);
+    private double Gap => Math.Round(FontSizePx * 0.3);
+    private double MarkWidth => Math.Round(FontSizePx * 1.05);
 
     public void SetItems(IReadOnlyList<string> items, int position)
     {
         _items = items;
         _layoutWidth = -1;
         Position = position;
-        EnsureLayout();
-        _offset = TopOf(position);
+        _snap = true;
+        InvalidateMeasure();
         InvalidateVisual();
     }
 
@@ -53,10 +53,10 @@ public sealed class ChecklistView : FrameworkElement
         InvalidateVisual();
     }
 
-    public void Restyle(string fontFamily)
+    public void Restyle()
     {
-        _typeface = new Typeface(new FontFamily(fontFamily + ", Segoe UI"), FontStyles.Normal, FontWeights.Medium, FontStretches.Normal);
         _layoutWidth = -1;
+        _snap = true;
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -64,28 +64,30 @@ public sealed class ChecklistView : FrameworkElement
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 400 : availableSize.Width, LineHeight * VisibleLines);
 
-    private FormattedText Text(int index, Brush brush)
+    private FormattedText Text(string text, Brush brush, double maxWidth = 0, int maxLines = 3)
     {
-        var text = new FormattedText(_items[index], CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, _typeface,
+        var formatted = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, _typeface,
             FontSizePx, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            MaxTextWidth = Math.Max(40, ActualWidth - MarkWidth),
             LineHeight = LineHeight,
             Trimming = TextTrimming.CharacterEllipsis,
-            MaxLineCount = 3,
+            MaxLineCount = maxLines,
         };
-        return text;
+        if (maxWidth > 0) formatted.MaxTextWidth = maxWidth;
+        return formatted;
     }
+
+    private double TextWidth => Math.Max(40, ActualWidth - MarkWidth);
 
     private void EnsureLayout()
     {
-        if (ActualWidth <= 0 || Math.Abs(ActualWidth - _layoutWidth) < 0.5 && _rows.Count == _items.Count) return;
+        if (ActualWidth <= 0 || (Math.Abs(ActualWidth - _layoutWidth) < 0.5 && _rows.Count == _items.Count)) return;
         _layoutWidth = ActualWidth;
         _rows.Clear();
         double top = 0;
-        for (var i = 0; i < _items.Count; i++)
+        foreach (var item in _items)
         {
-            var height = Math.Max(LineHeight, Text(i, Bright).Height);
+            var height = Math.Max(LineHeight, Text(item, Bright, TextWidth).Height);
             _rows.Add((top, height));
             top += height + Gap;
         }
@@ -100,6 +102,12 @@ public sealed class ChecklistView : FrameworkElement
 
     private void OnFrame(object? sender, EventArgs e)
     {
+        if (!IsVisible)
+        {
+            _animating = false;
+            CompositionTarget.Rendering -= OnFrame;
+            return;
+        }
         var now = ((RenderingEventArgs)e).RenderingTime;
         var dt = _lastFrame == TimeSpan.Zero ? 1.0 / 60 : Math.Min(0.1, (now - _lastFrame).TotalSeconds);
         _lastFrame = now;
@@ -117,32 +125,31 @@ public sealed class ChecklistView : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext)
     {
         EnsureLayout();
-        var height = ActualHeight;
-        drawingContext.PushClip(new RectangleGeometry(new Rect(0, 0, ActualWidth, height)));
-
-        if (Position >= _items.Count && !_animating)
+        if (_snap && _rows.Count > 0)
         {
-            var done = new FormattedText("All points covered ✓", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                _typeface, FontSizePx, Accent, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            drawingContext.DrawText(done, new Point(0, 0));
+            _offset = TopOf(Position);
+            _snap = false;
         }
+        var height = ActualHeight;
+        drawingContext.PushClip(new RectangleGeometry(new Rect(-4, 0, ActualWidth + 8, height)));
 
+        if (Position >= _items.Count && Math.Abs(_offset - TopOf(Position)) < 1)
+            drawingContext.DrawText(Text("All points covered", Bright), new Point(MarkWidth, 0));
+
+        var shift = (LineHeight - FontSizePx * 1.33) / 2;
         for (var i = 0; i < _rows.Count; i++)
         {
             var y = _rows[i].Top - _offset;
             if (y + _rows[i].Height <= 0 || y >= height) continue;
 
             var opacity = y < 0 ? Math.Max(0, 1 + y / _rows[i].Height) : 1.0;
-            if (y > height - LineHeight * 1.2) opacity *= 0.55;
+            if (y > height - LineHeight * 1.2) opacity *= 0.5;
             drawingContext.PushOpacity(opacity);
 
-            var brush = i < Position ? Done : i == Position ? Bright : Dim;
+            var brush = i < Position ? Done : i == Position ? Bright : Ahead;
             var mark = i < Position ? "✓" : i == Position ? "›" : "·";
-            var markText = new FormattedText(mark, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, _typeface,
-                FontSizePx, i < Position || i == Position ? Accent : Dim, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            var shift = (LineHeight - FontSizePx * 1.2) / 2;
-            drawingContext.DrawText(markText, new Point(0, y + shift));
-            drawingContext.DrawText(Text(i, brush), new Point(MarkWidth, y));
+            drawingContext.DrawText(Text(mark, i == Position ? Bright : Done), new Point(0, y + shift));
+            drawingContext.DrawText(Text(_items[i], brush, TextWidth), new Point(MarkWidth, y));
             drawingContext.Pop();
         }
         drawingContext.Pop();

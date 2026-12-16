@@ -32,7 +32,6 @@ public partial class App : Application
         _window = new MainWindow(_controller);
         _tray = new Tray(_controller, ShowMainWindow, Quit);
         _controller.OpenRequested += ShowMainWindow;
-        _controller.StateChanged += () => _window.RefreshToggles();
         _window.HiddenToTray += () => _tray.Notify("Cue is still running", "Your shortcuts keep working. Open Cue from the tray icon.");
         _controller.Initialize();
 

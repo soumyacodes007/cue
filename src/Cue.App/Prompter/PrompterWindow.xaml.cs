@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Cue.Core.Settings;
 using Cue.Windows;
 
@@ -14,10 +15,14 @@ namespace Cue.App.Prompter;
 /// </summary>
 public partial class PrompterWindow : Window
 {
+    private static readonly Duration In = new(TimeSpan.FromMilliseconds(240));
+    private static readonly Duration Out = new(TimeSpan.FromMilliseconds(160));
+
     private Point _pressedAt;
     private bool _pressed;
     private bool _hidden = true;
     private bool _clickThrough;
+    private bool _leaving;   // fading out; a Start during the fade must win
 
     public PrompterWindow()
     {
@@ -29,6 +34,7 @@ public partial class PrompterWindow : Window
             ApplyWindowFlags();
         };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => PlacementChanged?.Invoke(), System.Windows.Threading.DispatcherPriority.Background);
+        SizeChanged += (_, e) => { if (e.WidthChanged) PlacementChanged?.Invoke(); };
     }
 
     public nint Handle => new WindowInteropHelper(this).Handle;
@@ -45,36 +51,53 @@ public partial class PrompterWindow : Window
     /// <summary>The window changed size or scale and should be placed again.</summary>
     public event Action? PlacementChanged;
 
+    /// <summary>Shows the pill, sliding down from the top edge.</summary>
+    public bool IsShown => IsVisible && !_leaving;
+
+    public void Appear()
+    {
+        _leaving = false;
+        Shell.BeginAnimation(OpacityProperty, null);
+        Shell.Opacity = 0;
+        Show();
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        Shell.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, In) { EasingFunction = ease });
+        Slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-12, 0, In) { EasingFunction = ease });
+    }
+
+    /// <summary>Fades the pill out, then hides it.</summary>
+    public void Disappear()
+    {
+        if (!IsVisible) return;
+        _leaving = true;
+        var fade = new DoubleAnimation(Shell.Opacity, 0, Out);
+        fade.Completed += (_, _) =>
+        {
+            if (_leaving) Hide();
+        };
+        Shell.BeginAnimation(OpacityProperty, fade);
+        Slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, -8, Out));
+    }
+
     public void ApplyLook(CueSettings s)
     {
-        Width = s.PanelWidth;
-        foreach (var view in new FrameworkElement[] { Script, Checklist })
-        {
-            if (view is ScriptView sv)
-            {
-                sv.FontSizePx = s.FontSize;
-                sv.VisibleLines = s.Lines;
-                sv.HighlightWords = s.HighlightWords;
-                sv.Restyle("Segoe UI Variable Display");
-            }
-            else if (view is ChecklistView cv)
-            {
-                cv.FontSizePx = s.FontSize;
-                cv.VisibleLines = s.Lines;
-                cv.Restyle("Segoe UI Variable Display");
-            }
-        }
-        Message.FontSize = Math.Max(13, s.FontSize * 0.7);
+        if (Math.Abs(Width - s.PanelWidth) > 0.5) Width = s.PanelWidth;
+        Script.FontSizePx = s.FontSize;
+        Script.VisibleLines = s.Lines;
+        Script.HighlightWords = s.HighlightWords;
+        Script.Restyle();
+        Checklist.FontSizePx = s.FontSize;
+        Checklist.VisibleLines = s.Lines;
+        Checklist.Restyle();
         PaceText.Visibility = s.ShowPace ? Visibility.Visible : Visibility.Collapsed;
-        Dispatcher.BeginInvoke(() => PlacementChanged?.Invoke(), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>Square top corners when hanging from the top edge, round all over when floating lower.</summary>
     public void SetFloating(bool floating)
     {
-        Shell.CornerRadius = floating ? new CornerRadius(20) : new CornerRadius(0, 0, 20, 20);
+        Shell.CornerRadius = floating ? new CornerRadius(22) : new CornerRadius(0, 0, 22, 22);
         Shell.BorderThickness = floating ? new Thickness(1) : new Thickness(1, 0, 1, 1);
-        Shell.Padding = floating ? new Thickness(22, 10, 22, 14) : new Thickness(22, 6, 22, 14);
+        Shell.Padding = floating ? new Thickness(24, 12, 24, 16) : new Thickness(24, 7, 24, 16);
     }
 
     public void ShowScript() => Show(Script);
@@ -87,7 +110,7 @@ public partial class PrompterWindow : Window
         Message.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>Replaces the text with a message (loading, errors) until a view is shown again.</summary>
+    /// <summary>Replaces the text with a message (downloading, loading) until a view is shown again.</summary>
     public void ShowMessage(string text)
     {
         Message.Text = text;
@@ -96,29 +119,35 @@ public partial class PrompterWindow : Window
         Checklist.Visibility = Visibility.Collapsed;
     }
 
-    public void SetStatus(string status, bool listening)
+    /// <param name="hint">Quieter text after the status; a warning is shown in the warning colour.</param>
+    public void SetStatus(string status, string hint, bool listening, bool warning)
     {
         StatusText.Text = status;
-        LevelDot.Fill = listening ? (Brush)FindResource("CueAccent") : new SolidColorBrush(Color.FromRgb(0x6A, 0x6A, 0x72));
+        HintText.Text = hint;
+        HintText.Foreground = (Brush)FindResource(warning ? "Warning" : "Tertiary");
+        HintText.ToolTip = hint.Length > 40 ? hint : null;
+        Dot.Fill = (Brush)FindResource(listening ? "Ink" : "Tertiary");
         PauseItem.Header = listening ? "Pause" : "Resume";
         if (!listening) SetLevel(0);
     }
 
     public void SetPace(string text) => PaceText.Text = text;
 
+    /// <summary>Pulses the listening dot with the voice: 0 is silence, 1 is loud.</summary>
     public void SetLevel(float level)
     {
-        var scale = 1 + level * 0.75;
-        LevelScale.ScaleX = scale;
-        LevelScale.ScaleY = scale;
+        var scale = 1 + level * 0.8;
+        DotScale.ScaleX = scale;
+        DotScale.ScaleY = scale;
     }
 
     public void SetHiddenFromRecordings(bool hidden)
     {
         _hidden = hidden;
-        CaptureRing.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
-        CaptureDot.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
-        ((FrameworkElement)CaptureRing.Parent).ToolTip = hidden ? "Hidden from screen recordings" : "Visible in screen recordings";
+        PrivacyRing.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
+        PrivacyDot.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+        PrivacyText.Text = hidden ? "Hidden" : "In recordings";
+        PrivacyText.Foreground = (Brush)FindResource(hidden ? "Secondary" : "Ink");
         HiddenItem.IsChecked = hidden;
         ApplyWindowFlags();
     }
@@ -126,18 +155,16 @@ public partial class PrompterWindow : Window
     public void SetClickThrough(bool on)
     {
         _clickThrough = on;
-        ClickThroughGlyph.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ClickThroughText.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ClickThroughItem.IsChecked = on;
         ApplyWindowFlags();
     }
 
-    /// <summary>True if Windows accepted the capture setting.</summary>
-    public bool CaptureSettingWorked { get; private set; } = true;
-
     private void ApplyWindowFlags()
     {
         if (Handle == 0) return;
-        CaptureSettingWorked = OverlayWindow.SetHiddenFromCapture(Handle, _hidden);
+        if (!OverlayWindow.SetHiddenFromCapture(Handle, _hidden) && _hidden)
+            Log.Info("Windows refused to hide the prompter from capture (needs Windows 10 2004 or later).");
         OverlayWindow.SetClickThrough(Handle, _clickThrough);
     }
 

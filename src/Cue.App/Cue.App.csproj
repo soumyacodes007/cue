@@ -9,8 +9,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\cue.ico</ApplicationIcon>
     <StartupObject>Cue.App.Program</StartupObject>
-    <!-- WPF0001: the Fluent theme (ThemeMode) is marked experimental. WFO0003: WPF, not WinForms, owns DPI here (app.manifest). -->
-    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <!-- WFO0003: WPF, not WinForms, owns DPI here (app.manifest). -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\cue.ico" />
